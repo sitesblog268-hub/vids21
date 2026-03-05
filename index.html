@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Global Video Hub</title>
+    <style>
+        :root {
+            --primary: #0095f6;
+            --danger: #ed4956;
+            --bg: #fafafa;
+            --accent: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%);
+        }
+
+        body { font-family: -apple-system, sans-serif; background: var(--bg); margin: 0; display: flex; justify-content: center; padding: 10px; padding-bottom: 80px; }
+        
+        .card { background: white; width: 100%; max-width: 450px; border-radius: 20px; border: 1px solid #dbdbdb; box-shadow: 0 4px 25px rgba(0,0,0,0.1); position: relative; overflow: hidden; }
+
+        /* Header */
+        .header { padding: 30px 20px 20px; text-align: center; border-bottom: 1px solid #eee; position: relative; }
+        .admin-trigger { position: absolute; top: 10px; right: 10px; background: none; border: none; color: #ccc; cursor: pointer; font-size: 14px; }
+        .video-logo { width: 75px; height: 75px; background: var(--accent); border-radius: 22px; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; }
+        .logo-play { width: 0; height: 0; border-top: 14px solid transparent; border-bottom: 14px solid transparent; border-left: 22px solid white; margin-left: 6px; }
+
+        /* Video Feed */
+        .video-feed { padding: 0 15px; display: flex; flex-direction: column; gap: 25px; min-height: 200px; }
+        .video-item { background: white; border-radius: 18px; overflow: hidden; border: 1px solid #eee; position: relative; }
+        .video-title { padding: 14px; font-weight: 700; font-size: 16px; color: #262626; }
+        
+        .video-wrapper { position: relative; width: 100%; height: 260px; background: #000; cursor: pointer; }
+        video { width: 100%; height: 100%; object-fit: cover; }
+        
+        .play-overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 60px; height: 60px; background: rgba(0,0,0,0.5); border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; pointer-events: none; transition: 0.3s; }
+        .inner-play { width: 0; height: 0; border-top: 10px solid transparent; border-bottom: 10px solid transparent; border-left: 18px solid white; margin-left: 4px; }
+
+        /* Admin Controls */
+        .admin-del-zone { padding: 10px; background: #fff5f5; border-top: 1px solid #ffecec; text-align: center; }
+        .btn-del { width: 100%; padding: 8px; background: var(--danger); color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; }
+
+        /* Iklan */
+        .ads-slot { background: #f9f9f9; border: 1px dashed #ccc; margin: 15px; padding: 15px; text-align: center; font-size: 11px; color: #999; border-radius: 12px; }
+
+        #adminPanel { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; width: 85%; max-width: 380px; z-index: 10000; padding: 25px; border-radius: 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+        .admin-input { width: 100%; padding: 12px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 10px; box-sizing: border-box; }
+        
+        .loading { text-align: center; padding: 20px; color: #999; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <div class="header">
+        <button class="admin-trigger" onclick="promptAdmin()">⚙️</button>
+        <div class="video-logo"><div class="logo-play"></div></div>
+        <h3 style="margin: 0;">Global Video Hub</h3>
+        <div style="font-size: 12px; color: #666; margin-top: 5px;">
+            <span style="color:#2ecc71">●</span> <span id="userCount">142</span> Online
+        </div>
+    </div>
+
+    <div class="ads-slot">IKLAN BANNER ATAS</div>
+
+    <div id="videoFeed" class="video-feed">
+        <div class="loading">Loading public videos...</div>
+    </div>
+
+    <div class="ads-slot">IKLAN BAWAH</div>
+</div>
+
+<div id="adminPanel">
+    <h3 style="margin-top: 0;">Add Public Video</h3>
+    <input type="text" id="vTitle" class="admin-input" placeholder="Judul Video">
+    <input type="text" id="vUrl" class="admin-input" placeholder="Link Direct .mp4">
+    <button onclick="uploadToFirebase()" style="width:100%; padding:12px; background:#2ecc71; color:white; border:none; border-radius:10px; font-weight:bold; cursor:pointer;">PUBLIKASIKAN SEKARANG</button>
+    <button onclick="closePanel()" style="width:100%; margin-top:10px; background:none; border:none; color:#999; cursor:pointer;">Batal</button>
+</div>
+
+<script>
+    // GANTI INI DENGAN URL FIREBASE KAMU
+    const FIREBASE_URL = "https://console.firebase.google.com/project/videohub-123/database/videohub-123-default-rtdb/data/~2F"; 
+    const ADMIN_PASS = "Dik123";
+    let isAdmin = false;
+
+    // Ambil Data Secara Real-time dari Firebase
+    async function loadVideos() {
+        try {
+            const response = await fetch(`${FIREBASE_URL}/videos.json`);
+            const data = await response.json();
+            const feed = document.getElementById('videoFeed');
+            feed.innerHTML = '';
+
+            if (!data) {
+                feed.innerHTML = '<div class="loading">Belum ada video publik.</div>';
+                return;
+            }
+
+            // Ubah objek menjadi array dan balik urutannya (terbaru di atas)
+            const keys = Object.keys(data).reverse();
+            keys.forEach(key => {
+                const vid = data[key];
+                const item = document.createElement('div');
+                item.className = 'video-item';
+                
+                let html = `
+                    <div class="video-title">${vid.title}</div>
+                    <div class="video-wrapper" onclick="handleVideoClick(this)">
+                        <video loop muted playsinline autoplay>
+                            <source src="${vid.url}" type="video/mp4">
+                        </video>
+                        <div class="play-overlay"><div class="inner-play"></div></div>
+                    </div>
+                `;
+
+                if (isAdmin) {
+                    html += `
+                        <div class="admin-del-zone">
+                            <button class="btn-del" onclick="deleteFromFirebase('${key}')">HAPUS VIDEO</button>
+                        </div>
+                    `;
+                }
+
+                item.innerHTML = html;
+                feed.appendChild(item);
+            });
+        } catch (e) {
+            console.error("Gagal memuat:", e);
+        }
+    }
+
+    // Fungsi Upload ke Database Pusat
+    async function uploadToFirebase() {
+        const title = document.getElementById('vTitle').value;
+        const url = document.getElementById('vUrl').value;
+
+        if (title && url) {
+            const newVideo = { title, url, timestamp: Date.now() };
+            await fetch(`${FIREBASE_URL}/videos.json`, {
+                method: 'POST',
+                body: JSON.stringify(newVideo)
+            });
+            document.getElementById('vTitle').value = '';
+            document.getElementById('vUrl').value = '';
+            closePanel();
+            loadVideos(); // Segarkan tampilan
+        }
+    }
+
+    // Fungsi Hapus dari Database Pusat
+    async function deleteFromFirebase(id) {
+        if (confirm("Hapus permanen untuk semua orang?")) {
+            await fetch(`${FIREBASE_URL}/videos/${id}.json`, {
+                method: 'DELETE'
+            });
+            loadVideos();
+        }
+    }
+
+    function handleVideoClick(el) {
+        const v = el.querySelector('video');
+        const o = el.querySelector('.play-overlay');
+        if (v.paused) { v.play(); v.muted = false; o.style.opacity = '0'; }
+        else { v.pause(); o.style.opacity = '1'; }
+    }
+
+    function promptAdmin() {
+        const p = prompt("Password Admin:");
+        if (p === ADMIN_PASS) {
+            isAdmin = true;
+            document.getElementById('adminPanel').style.display = 'block';
+            loadVideos();
+        }
+    }
+
+    function closePanel() { document.getElementById('adminPanel').style.display = 'none'; }
+
+    // Jalankan saat halaman dibuka
+    window.onload = loadVideos;
+    // Update angka online palsu
+    setInterval(() => { document.getElementById('userCount').textContent = Math.floor(Math.random() * 50) + 200; }, 5000);
+</script>
+   <!-- Histats.com  START  (aync)-->
+<script type="text/javascript">var _Hasync= _Hasync|| [];
+_Hasync.push(['Histats.start', '1,4626895,4,0,0,0,00010000']);
+_Hasync.push(['Histats.fasi', '1']);
+_Hasync.push(['Histats.track_hits', '']);
+(function() {
+var hs = document.createElement('script'); hs.type = 'text/javascript'; hs.async = true;
+hs.src = ('//s10.histats.com/js15_as.js');
+(document.getElementsByTagName('head')[0] || document.getElementsByTagName('body')[0]).appendChild(hs);
+})();</script>
+<noscript><a href="/" target="_blank"><img  src="//sstatic1.histats.com/0.gif?4626895&101" alt="" border="0"></a></noscript>
+<!-- Histats.com  END  -->
+
+</body>
+</html>
